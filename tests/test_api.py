@@ -1,0 +1,129 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from horizon.api import make_server
+
+
+class ApiIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary_directory = tempfile.TemporaryDirectory()
+        self.server = make_server("127.0.0.1", 0, str(Path(self.temporary_directory.name) / "api.db"))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.server.horizon_store.close()
+        self.thread.join(timeout=2)
+        self.temporary_directory.cleanup()
+
+    def request(self, method, path, payload=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        body = None if payload is None else json.dumps(payload)
+        request_headers = dict(headers or {})
+        if body is not None:
+            request_headers["Content-Type"] = "application/json"
+        connection.request(method, path, body=body, headers=request_headers)
+        response = connection.getresponse()
+        raw = response.read()
+        parsed = json.loads(raw) if raw else None
+        result = (response.status, parsed, dict(response.getheaders()))
+        connection.close()
+        return result
+
+    def test_health_and_security_headers(self):
+        status, payload, headers = self.request("GET", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_hospital_inventory_demand_and_dry_run(self):
+        status, hospital, _ = self.request("POST", "/api/v1/hospitals", {
+            "code": "NORTH", "name": "North Hospital", "region": "North"
+        })
+        self.assertEqual(status, 201)
+        status, donor, _ = self.request("POST", "/api/v1/hospitals", {
+            "code": "SOUTH", "name": "South Hospital", "region": "South"
+        })
+        self.assertEqual(status, 201)
+        status, inventory, _ = self.request(
+            "PUT", f"/api/v1/hospitals/{donor['id']}/inventory/icu_bed",
+            {"quantity": 10, "reserved": 1, "min_reserve": 2, "unit": "beds"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(inventory["quantity"], 10)
+        status, demand, _ = self.request("POST", "/api/v1/demands", {
+            "hospital_id": hospital["id"], "resource_type": "icu_bed", "quantity": 8,
+            "priority": 5, "unit": "beds"
+        })
+        self.assertEqual(status, 201)
+        status, plan, _ = self.request("POST", "/api/v1/optimize")
+        self.assertEqual(status, 200)
+        self.assertTrue(plan["is_dry_run"])
+        self.assertEqual(plan["allocations"][0]["quantity"], 7)
+        self.assertEqual(plan["demands"][0]["unfilled_quantity"], 1)
+        status, after, _ = self.request("GET", f"/api/v1/hospitals/{donor['id']}/inventory")
+        self.assertEqual(status, 200)
+        self.assertEqual(after["inventory"][0]["quantity"], 10)
+        self.assertEqual(after["inventory"][0]["min_reserve"], 2)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection.request(
+            "POST",
+            "/api/v1/hospitals",
+            body='{"code":"A1","code":"B1","name":"Test","region":"West"}',
+            headers={"Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        connection.close()
+        self.assertEqual(response.status, 400)
+        self.assertIn("valid UTF-8 JSON", payload["error"])
+
+    def test_unknown_route_returns_json_404(self):
+        status, payload, _ = self.request("GET", "/missing")
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"], "Endpoint not found.")
+
+
+class ApiSecurityTests(unittest.TestCase):
+    def test_non_loopback_listener_requires_token(self):
+        with self.assertRaises(ValueError):
+            make_server("0.0.0.0", 0, ":memory:")
+
+    def test_token_is_required_when_configured(self):
+        server = make_server("127.0.0.1", 0, ":memory:", "a" * 32)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request("GET", "/api/v1/summary")
+            response = connection.getresponse()
+            payload = json.loads(response.read())
+            connection.close()
+            self.assertEqual(response.status, 401)
+            self.assertEqual(payload["error"], "Authentication required.")
+
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request("GET", "/api/v1/summary", headers={"Authorization": "Bearer " + "a" * 32})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            response.read()
+            connection.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            server.horizon_store.close()
+            thread.join(timeout=2)
+
+
+if __name__ == "__main__":
+    unittest.main()
