@@ -13,7 +13,8 @@
 - Preserve both reserved quantities and minimum safety reserves.
 - Never use a receiving hospital as a donor for its own demand.
 - Keep incompatible units separate.
-- Persist records in SQLite without third-party Python packages.
+- Persist operational records, optimizer snapshots, and application-level audit events in SQLite without third-party Python packages.
+- Review prior planning runs and filter bounded audit-event history through read-only API endpoints.
 - Return JSON errors and apply request-size, field, type, and range validation.
 - Require bearer-token authentication when the service binds to a non-loopback address.
 - Include Python unit and HTTP integration tests, C++17 smoke tests, GitHub Actions CI, and container deployment files.
@@ -94,6 +95,9 @@ Clients may send an Idempotency-Key header on hospital and demand creation reque
 | GET | /api/v1/hospitals/{hospital_id}/inventory | Read one hospital's inventory |
 | GET | /api/v1/inventory | Read inventory across all hospitals |
 | GET | /api/v1/demands | Read open and closed demand records |
+| GET | /api/v1/planning-runs?limit=20&offset=0 | List saved dry-run planning summaries |
+| GET | /api/v1/planning-runs/{run_id} | Retrieve one saved planning snapshot |
+| GET | /api/v1/audit-events?limit=20&offset=0 | Read operation history; optional event_type filter |
 
 ### Write endpoints
 
@@ -104,6 +108,8 @@ Clients may send an Idempotency-Key header on hospital and demand creation reque
 | POST | /api/v1/demands | Record additional resource demand |
 | PATCH | /api/v1/demands/{demand_id} | Close a demand using {"status":"closed"} |
 | POST | /api/v1/optimize | Generate a read-only plan |
+
+Planning-run and audit-event lists accept limit (1-100, default 20) and offset (0-1000000, default 0), and return a has_more flag. Unknown or repeated query parameters are rejected. Audit events may be filtered by event_type.
 
 Errors use a JSON object such as {"error":"Hospital not found."}. Common status codes are 400 for invalid input, 401 for missing/invalid authentication, 404 for unknown resources or routes, 409 for uniqueness conflicts, and 500 for unexpected server errors.
 
@@ -139,7 +145,7 @@ For example, to expose the API on a private network, set HORIZON_HOST=0.0.0.0 an
 - main.py: environment configuration and service lifecycle.
 - horizon/api.py: standard-library HTTP server and JSON API.
 - horizon/domain.py: strict payload validation and generated identifiers/timestamps.
-- horizon/store.py: SQLite schema, indexes, parameterized operations, and serialized thread-safe access.
+- horizon/store.py: SQLite schema, indexes, parameterized operations, planning snapshots, and application-level audit history.
 - horizon/planner.py: deterministic allocation recommendations.
 - main.cpp and CMakeLists.txt: independent C++17 planner demonstration and CTest smoke target.
 - tests/: domain, persistence, planner, security, and HTTP integration tests.
@@ -201,4 +207,4 @@ Do not run docker compose down -v unless you intentionally want to delete the pe
 
 ## Security and data handling
 
-HORIZON stores aggregate operational resource information only. The API has no patient, diagnosis, treatment, or clinical-note fields. Do not place patient-identifiable information in hospital names, resource names, or other fields. Loopback binding is the default; network listeners require bearer authentication. The API does not provide TLS, user identity, role-based access control, audit logging, or automatic backups. Add those controls in the deployment environment before using the service for sensitive operational workflows.
+HORIZON stores aggregate operational resource information only. The API has no patient, diagnosis, treatment, or clinical-note fields. Do not place patient-identifiable information in hospital names, resource names, or other fields. Loopback binding is the default; network listeners require bearer authentication. The audit-event endpoint is an application-level append-only record of hospital creation, inventory updates, demand creation/closure, and planning-run generation. Events include operation metadata and aggregate quantities, not patient records. The service does not provide cryptographic tamper evidence, actor identity, role-based permissions, retention policy, or automatic backups; do not treat this ledger as a regulatory compliance system. The API also does not provide TLS or organizational identity. Add those controls in the deployment environment before using the service for sensitive operational workflows.

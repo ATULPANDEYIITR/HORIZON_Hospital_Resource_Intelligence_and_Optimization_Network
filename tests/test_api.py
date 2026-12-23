@@ -72,6 +72,24 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertTrue(plan["is_dry_run"])
         self.assertEqual(plan["allocations"][0]["quantity"], 7)
         self.assertEqual(plan["demands"][0]["unfilled_quantity"], 1)
+        self.assertTrue(plan["run_id"])
+        status, run_record, _ = self.request("GET", f"/api/v1/planning-runs/{plan['run_id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(run_record["plan"]["run_id"], plan["run_id"])
+        status, run_list, _ = self.request("GET", "/api/v1/planning-runs?limit=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(run_list["planning_runs"]), 1)
+        status, audit, _ = self.request("GET", "/api/v1/audit-events?limit=100")
+        self.assertEqual(status, 200)
+        event_types = [event["event_type"] for event in audit["events"]]
+        self.assertIn("inventory.upserted", event_types)
+        self.assertIn("demand.created", event_types)
+        self.assertIn("planning.generated", event_types)
+        status, filtered, _ = self.request(
+            "GET", "/api/v1/audit-events?event_type=planning.generated&limit=10"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(filtered["events"]), 1)
         status, after, _ = self.request("GET", f"/api/v1/hospitals/{donor['id']}/inventory")
         self.assertEqual(status, 200)
         self.assertEqual(after["inventory"][0]["quantity"], 10)
@@ -125,6 +143,14 @@ class ApiIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
         self.assertIn("Idempotency-Key", payload["error"])
+
+    def test_history_pagination_is_bounded(self):
+        status, payload, _ = self.request("GET", "/api/v1/planning-runs?limit=101")
+        self.assertEqual(status, 400)
+        self.assertIn("limit", payload["error"])
+        status, payload, _ = self.request("GET", "/api/v1/audit-events?unexpected=1")
+        self.assertEqual(status, 400)
+        self.assertIn("query parameter", payload["error"])
 
     def test_unknown_route_returns_json_404(self):
         status, payload, _ = self.request("GET", "/missing")

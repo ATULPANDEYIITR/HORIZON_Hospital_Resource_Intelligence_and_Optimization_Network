@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import threading
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,28 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
     response_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS audit_events (
+    id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    details_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_events_created
+    ON audit_events(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_events_type_created
+    ON audit_events(event_type, created_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS planning_runs (
+    id TEXT PRIMARY KEY,
+    generated_at TEXT NOT NULL,
+    demand_count INTEGER NOT NULL CHECK (demand_count >= 0),
+    allocation_count INTEGER NOT NULL CHECK (allocation_count >= 0),
+    unallocated_count INTEGER NOT NULL CHECK (unallocated_count >= 0),
+    plan_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_planning_runs_generated
+    ON planning_runs(generated_at DESC, id DESC);
 """
 
 
@@ -79,6 +102,19 @@ class Store:
             self._connection.execute("PRAGMA journal_mode = WAL")
         with self._connection:
             self._connection.executescript(_SCHEMA)
+
+    def _append_audit_event(
+        self, event_type: str, entity_type: str, entity_id: str,
+        details: dict[str, Any], created_at: str
+    ) -> None:
+        """Append operation metadata inside the caller's active transaction."""
+        self._connection.execute(
+            """INSERT INTO audit_events
+               (id, event_type, entity_type, entity_id, details_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (str(uuid.uuid4()), event_type, entity_type, entity_id,
+             json.dumps(details, ensure_ascii=False, separators=(",", ":")), created_at),
+        )
 
     def _idempotency_replay(
         self, key: str, operation: str, request_payload: dict[str, Any]
@@ -133,6 +169,10 @@ class Store:
                     "INSERT INTO hospitals (id, code, name, region, created_at) VALUES (?, ?, ?, ?, ?)",
                     (hospital["id"], hospital["code"], hospital["name"], hospital["region"], hospital["created_at"]),
                 )
+                self._append_audit_event(
+                    "hospital.created", "hospital", hospital["id"],
+                    {"code": hospital["code"], "region": hospital["region"]}, hospital["created_at"],
+                )
             except sqlite3.IntegrityError as exc:
                 raise ConflictError("A hospital with that code already exists.") from exc
             if idempotency_key:
@@ -153,9 +193,15 @@ class Store:
 
     def upsert_inventory(self, hospital_id: str, resource: str, item: dict[str, Any], updated_at: str) -> dict[str, Any]:
         with self._lock, self._connection:
-            exists = self._connection.execute("SELECT 1 FROM hospitals WHERE id = ?", (hospital_id,)).fetchone()
-            if exists is None:
+            hospital = self._connection.execute(
+                "SELECT code FROM hospitals WHERE id = ?", (hospital_id,)
+            ).fetchone()
+            if hospital is None:
                 raise NotFoundError("Hospital not found.")
+            previous = self._connection.execute(
+                "SELECT quantity, reserved, min_reserve, unit FROM inventory "
+                "WHERE hospital_id = ? AND resource_type = ?", (hospital_id, resource)
+            ).fetchone()
             self._connection.execute(
                 """INSERT INTO inventory
                    (hospital_id, resource_type, quantity, reserved, min_reserve, unit, updated_at)
@@ -171,6 +217,18 @@ class Store:
             row = self._connection.execute(
                 "SELECT * FROM inventory WHERE hospital_id = ? AND resource_type = ?", (hospital_id, resource)
             ).fetchone()
+            self._append_audit_event(
+                "inventory.upserted", "inventory", f"{hospital_id}:{resource}",
+                {
+                    "hospital_id": hospital_id, "hospital_code": hospital["code"],
+                    "resource_type": resource, "unit": item["unit"],
+                    "quantity": item["quantity"], "reserved": item["reserved"],
+                    "min_reserve": item["min_reserve"],
+                    "previous_quantity": previous["quantity"] if previous else None,
+                    "previous_unit": previous["unit"] if previous else None,
+                },
+                updated_at,
+            )
         return dict(row)
 
     def inventory_for_hospital(self, hospital_id: str) -> list[dict[str, Any]]:
@@ -211,6 +269,14 @@ class Store:
                     (demand["id"], demand["hospital_id"], demand["resource_type"], demand["quantity"],
                      demand["priority"], demand["unit"], demand["status"], demand["created_at"]),
                 )
+                self._append_audit_event(
+                    "demand.created", "demand", demand["id"],
+                    {
+                        "hospital_id": demand["hospital_id"], "resource_type": demand["resource_type"],
+                        "quantity": demand["quantity"], "priority": demand["priority"], "unit": demand["unit"],
+                    },
+                    demand["created_at"],
+                )
             except sqlite3.IntegrityError as exc:
                 raise NotFoundError("Hospital not found.") from exc
             if idempotency_key:
@@ -231,6 +297,11 @@ class Store:
             cursor = self._connection.execute(
                 "UPDATE demands SET status = 'closed' WHERE id = ? AND status = 'open'", (demand_id,)
             )
+            if cursor.rowcount == 1:
+                self._append_audit_event(
+                    "demand.closed", "demand", demand_id, {"status": "closed"},
+                    datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                )
             if cursor.rowcount == 0:
                 exists = self._connection.execute("SELECT 1 FROM demands WHERE id = ?", (demand_id,)).fetchone()
                 if exists is None:
@@ -266,6 +337,73 @@ class Store:
             item["available"] = item["quantity"] - item["reserved"] - item["min_reserve"]
             resources.append(item)
         return {"hospital_count": hospital_count, "open_demand_count": open_demands, "resources": resources}
+
+    def save_planning_run(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """Persist a read-only optimizer result and append its audit event atomically."""
+        run_id = str(uuid.uuid4())
+        saved_plan = dict(plan)
+        saved_plan["run_id"] = run_id
+        generated_at = str(plan["generated_at"])
+        demand_count = int(plan.get("demand_count", 0))
+        allocation_count = len(plan.get("allocations", []))
+        unallocated_count = int(plan.get("unallocated_count", 0))
+        with self._lock, self._connection:
+            self._connection.execute(
+                """INSERT INTO planning_runs
+                   (id, generated_at, demand_count, allocation_count, unallocated_count, plan_json)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (run_id, generated_at, demand_count, allocation_count, unallocated_count,
+                 json.dumps(saved_plan, ensure_ascii=False, separators=(",", ":"))),
+            )
+            self._append_audit_event(
+                "planning.generated", "planning_run", run_id,
+                {"demand_count": demand_count, "allocation_count": allocation_count,
+                 "unallocated_count": unallocated_count, "is_dry_run": True},
+                generated_at,
+            )
+        return saved_plan
+
+    def get_planning_run(self, run_id: str) -> dict[str, Any]:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT id, generated_at, plan_json FROM planning_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+        if row is None:
+            raise NotFoundError("Planning run not found.")
+        return {"id": row["id"], "generated_at": row["generated_at"], "plan": json.loads(row["plan_json"])}
+
+    def list_planning_runs(self, limit: int, offset: int) -> tuple[list[dict[str, Any]], bool]:
+        with self._lock:
+            rows = self._connection.execute(
+                """SELECT id, generated_at, demand_count, allocation_count, unallocated_count
+                   FROM planning_runs ORDER BY generated_at DESC, id DESC LIMIT ? OFFSET ?""",
+                (limit + 1, offset),
+            ).fetchall()
+        return [dict(row) for row in rows[:limit]], len(rows) > limit
+
+    def list_audit_events(
+        self, limit: int, offset: int, event_type: str | None = None
+    ) -> tuple[list[dict[str, Any]], bool]:
+        with self._lock:
+            if event_type:
+                rows = self._connection.execute(
+                    """SELECT id, event_type, entity_type, entity_id, details_json, created_at
+                       FROM audit_events WHERE event_type = ?
+                       ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?""",
+                    (event_type, limit + 1, offset),
+                ).fetchall()
+            else:
+                rows = self._connection.execute(
+                    """SELECT id, event_type, entity_type, entity_id, details_json, created_at
+                       FROM audit_events ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?""",
+                    (limit + 1, offset),
+                ).fetchall()
+        events = []
+        for row in rows[:limit]:
+            event = dict(row)
+            event["details"] = json.loads(event.pop("details_json"))
+            events.append(event)
+        return events, len(rows) > limit
 
     def is_ready(self) -> bool:
         """Return whether the database schema is reachable and queryable."""

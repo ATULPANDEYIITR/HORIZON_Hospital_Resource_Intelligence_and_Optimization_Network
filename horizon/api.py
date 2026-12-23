@@ -8,7 +8,7 @@ import logging
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from typing import Any
 
 from .domain import (
@@ -112,6 +112,30 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
                 )
             return key
 
+        def _query_parameters(self, allowed: set[str]) -> dict[str, str]:
+            try:
+                parsed = parse_qs(
+                    urlsplit(self.path).query, keep_blank_values=True, strict_parsing=True
+                )
+            except ValueError as exc:
+                raise ValidationError("Invalid query string.") from exc
+            if set(parsed) - allowed or any(len(values) != 1 for values in parsed.values()):
+                raise ValidationError("Unknown or repeated query parameter.")
+            return {key: values[0] for key, values in parsed.items()}
+
+        def _pagination(self, allowed: set[str] | None = None) -> tuple[int, int, dict[str, str]]:
+            parameters = self._query_parameters(allowed or {"limit", "offset"})
+            try:
+                limit = int(parameters.get("limit", "20"))
+                offset = int(parameters.get("offset", "0"))
+            except ValueError as exc:
+                raise ValidationError("limit and offset must be integers.") from exc
+            if not 1 <= limit <= 100:
+                raise ValidationError("limit must be between 1 and 100.")
+            if not 0 <= offset <= 1_000_000:
+                raise ValidationError("offset must be between 0 and 1000000.")
+            return limit, offset, parameters
+
         def _path_parts(self) -> list[str]:
             raw_path = urlsplit(self.path).path
             try:
@@ -200,6 +224,28 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
                 self._send_json(200, {"inventory": store.list_inventory()})
             elif parts == ["api", "v1", "demands"]:
                 self._send_json(200, {"demands": store.list_demands(include_closed=True)})
+            elif parts == ["api", "v1", "planning-runs"]:
+                limit, offset, _ = self._pagination()
+                runs, has_more = store.list_planning_runs(limit, offset)
+                self._send_json(200, {
+                    "planning_runs": runs, "pagination": {
+                        "limit": limit, "offset": offset, "has_more": has_more
+                    }
+                })
+            elif len(parts) == 4 and parts[:3] == ["api", "v1", "planning-runs"]:
+                self._query_parameters(set())
+                self._send_json(200, store.get_planning_run(parts[3]))
+            elif parts == ["api", "v1", "audit-events"]:
+                limit, offset, parameters = self._pagination({"limit", "offset", "event_type"})
+                event_type = parameters.get("event_type")
+                if event_type is not None and not re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", event_type):
+                    raise ValidationError("event_type has an invalid format.")
+                events, has_more = store.list_audit_events(limit, offset, event_type)
+                self._send_json(200, {
+                    "events": events, "pagination": {
+                        "limit": limit, "offset": offset, "has_more": has_more
+                    }
+                })
             else:
                 self._error(404, "Endpoint not found.")
 
@@ -218,7 +264,8 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
                 if self.headers.get("Content-Length", "0") not in ("0", ""):
                     raise ValidationError("The optimization endpoint does not accept a request body.")
                 hospitals, inventory, demands = store.planning_snapshot()
-                self._send_json(200, build_plan(hospitals, inventory, demands))
+                plan = store.save_planning_run(build_plan(hospitals, inventory, demands))
+                self._send_json(200, plan)
             else:
                 self._error(404, "Endpoint not found.")
 

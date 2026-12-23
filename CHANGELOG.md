@@ -3,6 +3,10 @@
  
 ## Unreleased
 
+- Persist dry-run planning snapshots and expose paginated planning-run history.
+- Record hospital, inventory, demand, and planning operations in an application-level audit event ledger.
+- Add bounded, filterable audit and planning-history read endpoints with tests.
+
 - Add transactionally persisted, 24-hour idempotency keys for hospital and demand creation.
 - Add a database readiness endpoint and use it in Docker health checks.
 - Add planning summaries grouped by resource type and unit to avoid misleading cross-unit totals.

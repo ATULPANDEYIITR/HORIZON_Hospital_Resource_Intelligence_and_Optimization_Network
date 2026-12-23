@@ -26,6 +26,16 @@
 - CI maintenance run 51229213245 passed all five jobs: Python 3.11, 3.12, 3.13, 3.14, and C++17 build/CTest.
 - Upgraded actions/checkout and actions/setup-python to Node 24-compatible v7 releases; the Python 3.14 run completed all 26 tests and no longer emitted the Node.js 20 deprecation warning.
 
+## Refinement pass: planning history and audit events
+
+- Starting branch head verified as cb3140e8422d44516de03e33de3a8c31eb3c34c1; administrative and push permissions remain available.
+- Added SQLite planning_runs and audit_events tables with query indexes.
+- Hospital creation, inventory updates, demand creation/closure, and plan persistence now append event metadata in the same transaction as each operation.
+- Added saved dry-run plan snapshots with stable run IDs, detail retrieval, and bounded paginated history.
+- Added a read-only audit endpoint with bounded pagination and event-type filtering.
+- Extended storage and HTTP tests for audit capture, planning-run persistence, list pagination, and filter validation.
+- GitHub Actions verification for this pass is pending.
+
 ## Completed work
 
 - [x] Read and push access verified.
