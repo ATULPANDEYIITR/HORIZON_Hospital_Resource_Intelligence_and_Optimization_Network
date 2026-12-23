@@ -43,6 +43,9 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertEqual(payload["status"], "ok")
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(headers["Cache-Control"], "no-store")
+        ready_status, ready_payload, _ = self.request("GET", "/readyz")
+        self.assertEqual(ready_status, 200)
+        self.assertEqual(ready_payload, {"status": "ready", "database": "ok"})
 
     def test_hospital_inventory_demand_and_dry_run(self):
         status, hospital, _ = self.request("POST", "/api/v1/hospitals", {
@@ -87,6 +90,41 @@ class ApiIntegrationTests(unittest.TestCase):
         connection.close()
         self.assertEqual(response.status, 400)
         self.assertIn("valid UTF-8 JSON", payload["error"])
+
+    def test_idempotency_replays_hospital_and_demand_creates(self):
+        hospital_payload = {"code": "IDEM-01", "name": "Idempotency Hospital", "region": "Central"}
+        hospital_headers = {"Idempotency-Key": "hospital-create-0001"}
+        first_status, first, _ = self.request("POST", "/api/v1/hospitals", hospital_payload, hospital_headers)
+        replay_status, replay, _ = self.request("POST", "/api/v1/hospitals", hospital_payload, hospital_headers)
+        self.assertEqual(first_status, 201)
+        self.assertEqual(replay_status, 201)
+        self.assertEqual(first["id"], replay["id"])
+
+        demand_payload = {
+            "hospital_id": first["id"], "resource_type": "oxygen",
+            "quantity": 5, "priority": 4, "unit": "cylinders"
+        }
+        demand_headers = {"Idempotency-Key": "demand-create-0001"}
+        status, demand, _ = self.request("POST", "/api/v1/demands", demand_payload, demand_headers)
+        replay_status, replayed, _ = self.request("POST", "/api/v1/demands", demand_payload, demand_headers)
+        self.assertEqual(status, 201)
+        self.assertEqual(replay_status, 201)
+        self.assertEqual(demand["id"], replayed["id"])
+
+        conflict_status, conflict, _ = self.request(
+            "POST", "/api/v1/demands", dict(demand_payload, quantity=6), demand_headers
+        )
+        self.assertEqual(conflict_status, 409)
+        self.assertIn("Idempotency-Key", conflict["error"])
+
+    def test_idempotency_key_format_is_validated(self):
+        status, payload, _ = self.request(
+            "POST", "/api/v1/hospitals",
+            {"code": "BAD-KEY", "name": "Bad Key Hospital", "region": "West"},
+            {"Idempotency-Key": "short"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("Idempotency-Key", payload["error"])
 
     def test_unknown_route_returns_json_404(self):
         status, payload, _ = self.request("GET", "/missing")

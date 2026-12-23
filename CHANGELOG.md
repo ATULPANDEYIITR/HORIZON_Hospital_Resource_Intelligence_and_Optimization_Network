@@ -1,5 +1,13 @@
 # Changelog
 
+ 
+## Unreleased
+
+- Add transactionally persisted, 24-hour idempotency keys for hospital and demand creation.
+- Add a database readiness endpoint and use it in Docker health checks.
+- Add planning summaries grouped by resource type and unit to avoid misleading cross-unit totals.
+- Expand API and planner tests for retries, key conflicts, readiness, and unit-safe metrics.
+
 All notable project changes are recorded here.
 
 ## 1.0.0 - 2026-12-23 (unreleased)

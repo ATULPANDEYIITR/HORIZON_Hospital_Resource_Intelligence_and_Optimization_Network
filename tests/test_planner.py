@@ -43,6 +43,29 @@ class PlannerTests(unittest.TestCase):
         build_plan(self.hospitals, self.inventory, self.demands)
         self.assertEqual(self.inventory, before)
 
+    def test_resource_summary_keeps_incompatible_units_separate(self):
+        inventory = [
+            {"hospital_id": "a", "resource_type": "icu_bed", "quantity": 12,
+             "reserved": 1, "min_reserve": 1, "unit": "beds"},
+            {"hospital_id": "b", "resource_type": "oxygen", "quantity": 8,
+             "reserved": 1, "min_reserve": 1, "unit": "cylinders"},
+        ]
+        demands = [
+            {"id": "beds-1", "hospital_id": "c", "resource_type": "icu_bed",
+             "quantity": 12, "priority": 5, "unit": "beds", "created_at": "2026-01-01"},
+            {"id": "oxygen-1", "hospital_id": "c", "resource_type": "oxygen",
+             "quantity": 4, "priority": 4, "unit": "cylinders", "created_at": "2026-01-01"},
+        ]
+        plan = build_plan(self.hospitals, inventory, demands)
+        self.assertEqual(plan["planning_method"], "deterministic_greedy")
+        self.assertEqual(len(plan["resource_summary"]), 2)
+        self.assertEqual(plan["resource_summary"][0]["unit"], "beds")
+        self.assertEqual(plan["resource_summary"][0]["allocated_quantity"], 10)
+        self.assertEqual(plan["resource_summary"][0]["unfilled_quantity"], 2)
+        self.assertEqual(plan["resource_summary"][0]["fulfillment_rate"], 0.8333)
+        self.assertEqual(plan["resource_summary"][1]["unit"], "cylinders")
+        self.assertEqual(plan["resource_summary"][1]["allocated_quantity"], 4)
+
     def test_empty_plan_is_valid(self):
         plan = build_plan([], [], [])
         self.assertEqual(plan["demand_count"], 0)

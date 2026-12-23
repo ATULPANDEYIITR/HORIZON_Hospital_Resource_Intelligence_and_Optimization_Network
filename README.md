@@ -76,13 +76,18 @@ A demand represents additional quantity needed by the receiving hospital. Priori
 
     curl -X POST http://127.0.0.1:8000/api/v1/optimize
 
-The endpoint returns a plan with a generated timestamp, transfer suggestions, and per-demand allocated/unfilled quantities. It is read-only: it does not change inventory, reserve stock, close demands, or mark transfers as complete. The same database state produces the same allocation ordering.
+The endpoint returns a plan with a generated timestamp, the deterministic planning method, per-resource summaries, transfer suggestions, and per-demand allocated/unfilled quantities. Resource summaries are grouped by resource type and unit, so beds, cylinders, and other unlike quantities are never added together. It is read-only: it does not change inventory, reserve stock, close demands, or mark transfers as complete. The same database state produces the same allocation ordering.
+
+### Retry-safe creation
+
+Clients may send an Idempotency-Key header on hospital and demand creation requests. Keys must contain 8-128 letters, digits, dots, underscores, colons, or hyphens. Retrying the same request with the same key returns the original record rather than creating a duplicate. Reusing a key for a different request returns HTTP 409. Keys are retained for 24 hours; after expiry, a repeated request may be treated as new. The feature is optional, and requests without the header retain their original behavior.
 
 ### Read endpoints
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | GET | /healthz | Liveness check; no authentication required |
+| GET | /readyz | Database schema readiness check; no authentication required |
 | GET | /api/v1/summary | Hospital count, open-demand count, and resource totals |
 | GET | /api/v1/hospitals | List hospitals |
 | GET | /api/v1/hospitals/{hospital_id} | Read one hospital |
@@ -164,7 +169,7 @@ GitHub Actions runs Python tests on Python 3.11, 3.12, and 3.13, plus the C++17 
 
 ## Container deployment
 
-The provided Compose configuration publishes the service only on host loopback, runs it as a non-root user, makes the container root filesystem read-only, drops Linux capabilities, and stores SQLite data in a named volume.
+The provided Compose configuration publishes the service only on host loopback, runs it as a non-root user, makes the container root filesystem read-only, drops Linux capabilities, stores SQLite data in a named volume, and uses the database readiness endpoint for its container health check.
 
     cp .env.example .env
 
@@ -192,7 +197,7 @@ Do not run docker compose down -v unless you intentionally want to delete the pe
 - 409 response: hospital codes must be unique.
 - Database locked or unavailable: ensure only the intended service instance uses the SQLite file and that the process can write to its parent directory.
 - Compose refuses to start: set HORIZON_API_TOKEN in .env before running docker compose up.
-- Health check fails: inspect docker compose logs horizon, confirm port 8000 is available, and check container health status.
+- Health check fails: inspect docker compose logs horizon, confirm port 8000 is available, and check container health status. The readiness probe also requires the SQLite schema to be accessible.
 
 ## Security and data handling
 

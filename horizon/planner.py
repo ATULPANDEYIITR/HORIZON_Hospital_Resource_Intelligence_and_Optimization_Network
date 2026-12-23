@@ -30,6 +30,7 @@ def build_plan(
     ordered_demands = sorted(demands, key=lambda item: (-item["priority"], item["created_at"], item["id"]))
     allocations: list[dict[str, Any]] = []
     demand_results: list[dict[str, Any]] = []
+    resource_totals: dict[tuple[str, str], dict[str, int]] = {}
 
     for demand in ordered_demands:
         need = demand["quantity"]
@@ -72,6 +73,12 @@ def build_plan(
             status = "partially_allocated"
         else:
             status = "unallocated"
+        resource_key = (demand["resource_type"], demand["unit"])
+        totals = resource_totals.setdefault(
+            resource_key, {"requested_quantity": 0, "allocated_quantity": 0}
+        )
+        totals["requested_quantity"] += demand["quantity"]
+        totals["allocated_quantity"] += allocated
         demand_results.append({
             "demand_id": demand["id"],
             "hospital_id": demand["hospital_id"],
@@ -87,9 +94,21 @@ def build_plan(
 
     statuses = ("fully_allocated", "partially_allocated", "unallocated")
     counts = {status: sum(item["status"] == status for item in demand_results) for status in statuses}
+    resource_summary = []
+    for (resource, unit), totals in sorted(resource_totals.items()):
+        requested = totals["requested_quantity"]
+        allocated = totals["allocated_quantity"]
+        resource_summary.append({
+            "resource_type": resource, "unit": unit,
+            "requested_quantity": requested, "allocated_quantity": allocated,
+            "unfilled_quantity": requested - allocated,
+            "fulfillment_rate": round(allocated / requested, 4) if requested else None,
+        })
     return {
         "generated_at": utc_now(),
+        "planning_method": "deterministic_greedy",
         "is_dry_run": True,
+        "resource_summary": resource_summary,
         "demand_count": len(demand_results),
         "fully_allocated_count": counts["fully_allocated"],
         "partially_allocated_count": counts["partially_allocated"],

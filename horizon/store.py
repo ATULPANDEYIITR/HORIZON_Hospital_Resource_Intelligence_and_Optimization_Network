@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +52,13 @@ CREATE INDEX IF NOT EXISTS idx_demands_open_priority
     ON demands(status, priority DESC, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_inventory_resource
     ON inventory(resource_type, hospital_id);
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    idempotency_key TEXT PRIMARY KEY,
+    operation TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -70,15 +80,63 @@ class Store:
         with self._connection:
             self._connection.executescript(_SCHEMA)
 
-    def create_hospital(self, hospital: dict[str, Any]) -> dict[str, Any]:
-        try:
-            with self._lock, self._connection:
+    def _idempotency_replay(
+        self, key: str, operation: str, request_payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(
+            timespec="seconds"
+        ).replace("+00:00", "Z")
+        self._connection.execute(
+            "DELETE FROM idempotency_keys WHERE created_at < ?", (cutoff,)
+        )
+        row = self._connection.execute(
+            "SELECT operation, request_hash, response_json FROM idempotency_keys WHERE idempotency_key = ?",
+            (key,),
+        ).fetchone()
+        if row is None:
+            return None
+        digest = hashlib.sha256(
+            json.dumps(request_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        if row["operation"] != operation or row["request_hash"] != digest:
+            raise ConflictError("Idempotency-Key was already used for a different request.")
+        return json.loads(row["response_json"])
+
+    def _save_idempotency(
+        self, key: str, operation: str, request_payload: dict[str, Any], response: dict[str, Any]
+    ) -> None:
+        digest = hashlib.sha256(
+            json.dumps(request_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        created_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        self._connection.execute(
+            """INSERT INTO idempotency_keys
+               (idempotency_key, operation, request_hash, response_json, created_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (key, operation, digest, json.dumps(response, ensure_ascii=False, separators=(",", ":")), created_at),
+        )
+
+    def create_hospital(
+        self, hospital: dict[str, Any], idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        request_payload = {
+            "code": hospital["code"], "name": hospital["name"], "region": hospital["region"]
+        }
+        with self._lock, self._connection:
+            if idempotency_key:
+                self._connection.execute("BEGIN IMMEDIATE")
+                replay = self._idempotency_replay(idempotency_key, "create_hospital", request_payload)
+                if replay is not None:
+                    return replay
+            try:
                 self._connection.execute(
                     "INSERT INTO hospitals (id, code, name, region, created_at) VALUES (?, ?, ?, ?, ?)",
                     (hospital["id"], hospital["code"], hospital["name"], hospital["region"], hospital["created_at"]),
                 )
-        except sqlite3.IntegrityError as exc:
-            raise ConflictError("A hospital with that code already exists.") from exc
+            except sqlite3.IntegrityError as exc:
+                raise ConflictError("A hospital with that code already exists.") from exc
+            if idempotency_key:
+                self._save_idempotency(idempotency_key, "create_hospital", request_payload, hospital)
         return hospital
 
     def get_hospital(self, hospital_id: str) -> dict[str, Any]:
@@ -132,9 +190,20 @@ class Store:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def create_demand(self, demand: dict[str, Any]) -> dict[str, Any]:
-        try:
-            with self._lock, self._connection:
+    def create_demand(
+        self, demand: dict[str, Any], idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        request_payload = {
+            "hospital_id": demand["hospital_id"], "resource_type": demand["resource_type"],
+            "quantity": demand["quantity"], "priority": demand["priority"], "unit": demand["unit"]
+        }
+        with self._lock, self._connection:
+            if idempotency_key:
+                self._connection.execute("BEGIN IMMEDIATE")
+                replay = self._idempotency_replay(idempotency_key, "create_demand", request_payload)
+                if replay is not None:
+                    return replay
+            try:
                 self._connection.execute(
                     """INSERT INTO demands
                        (id, hospital_id, resource_type, quantity, priority, unit, status, created_at)
@@ -142,8 +211,10 @@ class Store:
                     (demand["id"], demand["hospital_id"], demand["resource_type"], demand["quantity"],
                      demand["priority"], demand["unit"], demand["status"], demand["created_at"]),
                 )
-        except sqlite3.IntegrityError as exc:
-            raise NotFoundError("Hospital not found.") from exc
+            except sqlite3.IntegrityError as exc:
+                raise NotFoundError("Hospital not found.") from exc
+            if idempotency_key:
+                self._save_idempotency(idempotency_key, "create_demand", request_payload, demand)
         return demand
 
     def list_demands(self, include_closed: bool = False) -> list[dict[str, Any]]:
@@ -195,6 +266,15 @@ class Store:
             item["available"] = item["quantity"] - item["reserved"] - item["min_reserve"]
             resources.append(item)
         return {"hospital_count": hospital_count, "open_demand_count": open_demands, "resources": resources}
+
+    def is_ready(self) -> bool:
+        """Return whether the database schema is reachable and queryable."""
+        try:
+            with self._lock:
+                self._connection.execute("SELECT 1 FROM hospitals LIMIT 1").fetchone()
+            return True
+        except sqlite3.Error:
+            return False
 
     def close(self) -> None:
         with self._lock:

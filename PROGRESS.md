@@ -12,6 +12,17 @@
 - Issues and pull requests: none found.
 - Fresh clone: blocked because this environment cannot resolve github.com. GitHub API reads and writes remained available.
 
+## Refinement pass: 2026-12-23
+
+- Re-verified current main commit 8a781d4219ec207c2463deaec6cf6d3d081f6187.
+- Confirmed GitHub Actions push run 51227737966 completed successfully.
+- Added 24-hour idempotency records for hospital and demand creation, with transactionally serialized replay and conflict detection when a key is reused with different data.
+- Added /readyz database readiness checks while retaining /healthz for process liveness.
+- Updated Docker and Compose health checks to use /readyz.
+- Added planning summaries grouped by resource type and unit, with per-resource fulfillment rates.
+- Added tests for duplicate request replay, idempotency key conflicts, key validation, readiness, and incompatible unit separation.
+- Verification of this refinement commit is pending GitHub Actions.
+
 ## Completed work
 
 - [x] Read and push access verified.

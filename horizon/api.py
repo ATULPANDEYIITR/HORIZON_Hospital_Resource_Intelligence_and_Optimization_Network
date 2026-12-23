@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
@@ -92,7 +93,7 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
             self._send_json(status, {"error": message}, headers)
 
         def _authorize(self, path: str) -> bool:
-            if path == "/healthz" or api_token is None:
+            if path in ("/healthz", "/readyz") or api_token is None:
                 return True
             supplied = self.headers.get("Authorization", "")
             expected = f"Bearer {api_token}"
@@ -100,6 +101,16 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
                 self._error(401, "Authentication required.", {"WWW-Authenticate": "Bearer"})
                 return False
             return True
+
+        def _idempotency_key(self) -> str | None:
+            key = self.headers.get("Idempotency-Key")
+            if key is None:
+                return None
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", key):
+                raise ValidationError(
+                    "Idempotency-Key must contain 8-128 letters, digits, dots, underscores, colons, or hyphens."
+                )
+            return key
 
         def _path_parts(self) -> list[str]:
             raw_path = urlsplit(self.path).path
@@ -170,6 +181,13 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
         def _get(self, parts: list[str]) -> None:
             if parts == ["healthz"]:
                 self._send_json(200, {"status": "ok", "service": "horizon"})
+            elif parts == ["readyz"]:
+                ready = store.is_ready()
+                self._send_json(
+                    200 if ready else 503,
+                    {"status": "ready" if ready else "not_ready",
+                     "database": "ok" if ready else "unavailable"},
+                )
             elif parts == ["api", "v1", "summary"]:
                 self._send_json(200, store.summary())
             elif parts == ["api", "v1", "hospitals"]:
@@ -187,10 +205,14 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
 
         def _post(self, parts: list[str]) -> None:
             if parts == ["api", "v1", "hospitals"]:
-                record = store.create_hospital(hospital_payload(self._read_json()))
+                record = store.create_hospital(
+                    hospital_payload(self._read_json()), self._idempotency_key()
+                )
                 self._send_json(201, record)
             elif parts == ["api", "v1", "demands"]:
-                record = store.create_demand(demand_payload(self._read_json()))
+                record = store.create_demand(
+                    demand_payload(self._read_json()), self._idempotency_key()
+                )
                 self._send_json(201, record)
             elif parts == ["api", "v1", "optimize"]:
                 if self.headers.get("Content-Length", "0") not in ("0", ""):
