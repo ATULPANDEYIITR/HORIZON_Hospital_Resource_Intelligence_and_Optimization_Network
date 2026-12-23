@@ -3,6 +3,7 @@
  
 ## Unreleased
 
+- Run the full Python test suite on a Windows GitHub Actions runner to verify the PowerShell-oriented backup workflow across operating systems.
 - Add an on-demand SQLite online-backup command with integrity and foreign-key verification, atomic publication, explicit overwrite control, and regression tests.
 - Persist dry-run planning snapshots and expose paginated planning-run history.
 - Record hospital, inventory, demand, and planning operations in an application-level audit event ledger.

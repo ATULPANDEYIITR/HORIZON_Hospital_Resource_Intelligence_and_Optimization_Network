@@ -71,7 +71,7 @@ def create_backup(
                     )
 
         os.chmod(temporary, 0o600)
-        file_descriptor = os.open(temporary, os.O_RDONLY)
+        file_descriptor = os.open(temporary, os.O_RDWR)
         try:
             os.fsync(file_descriptor)
         finally:
