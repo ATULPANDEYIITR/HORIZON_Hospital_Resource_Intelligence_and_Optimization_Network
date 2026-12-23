@@ -31,7 +31,7 @@
 - [x] README.md, CHANGELOG.md, .env.example, .gitignore, and .dockerignore updated.
 - [x] Changes pushed to main through fast-forward commits.
 - [x] Local verification passed: 23 Python tests; CMake C++17 build; 1/1 CTest.
-- [ ] Confirm GitHub Actions workflow result for the final commit.
+- [x] Confirm GitHub Actions workflow result for the implementation commit: run 51227543309 succeeded; all four jobs passed (Python 3.11, 3.12, 3.13, and C++17 build/CTest).
 - [ ] Run a true fresh clone and container image build when network/Docker access exists.
 
 ## Commits
@@ -39,7 +39,7 @@
 - 91554b294e8465c0223e5d2995e4e89b3180d561 docs: record HORIZON implementation plan and baseline
 - 37767dd14c9bb56a2860aaf52e6f37b66f2e37de feat: implement hospital resource planning service
 - ccecdeac73059e11b7b329486466c9bf8c4bb575 test: cover HORIZON validation storage planning and API
-- The current operations/documentation commit is recorded in Git history after publication.
+- 9adf95596cea87e3ec90b07c16f679f81bab75a chore: add CI deployment configuration and project documentation (GitHub Actions run 51227543309 passed).
 
 ## Engineering decisions and limitations
 
