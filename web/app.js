@@ -239,8 +239,8 @@
   function updateMetrics(summary, runs, events) {
     $("#metric-hospitals").textContent = summary.hospital_count;
     $("#metric-demands").textContent = summary.open_demand_count;
-    $("#metric-runs").textContent = runs.length;
-    $("#metric-events").textContent = events.length;
+    $("#metric-runs").textContent = summary.planning_run_count;
+    $("#metric-events").textContent = summary.audit_event_count;
     renderResources(summary.resources);
   }
 

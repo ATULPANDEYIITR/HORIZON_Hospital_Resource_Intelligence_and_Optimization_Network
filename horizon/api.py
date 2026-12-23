@@ -7,6 +7,7 @@ import json
 import logging
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from ipaddress import ip_address
 from urllib.parse import parse_qs, unquote, urlsplit
 from typing import Any
@@ -91,6 +92,30 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
 
         def _error(self, status: int, message: str, headers: dict[str, str] | None = None) -> None:
             self._send_json(status, {"error": message}, headers)
+
+        def _send_static(self, filename: str, content_type: str) -> None:
+            """Serve one explicitly allow-listed file from the bundled dashboard."""
+            asset_path = Path(__file__).resolve().parent.parent / "web" / filename
+            try:
+                content = asset_path.read_bytes()
+            except FileNotFoundError:
+                self._error(404, "Dashboard asset not found.")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "connect-src 'self'; img-src 'self' data:; base-uri 'none'; "
+                "frame-ancestors 'none'; form-action 'self'",
+            )
+            self.end_headers()
+            self.wfile.write(content)
 
         def _authorize(self, path: str) -> bool:
             if path in (
@@ -206,7 +231,13 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
                 self._error(500, "Internal server error.")
 
         def _get(self, parts: list[str]) -> None:
-            if parts == ["healthz"]:
+            if parts in ([], ["dashboard"]):
+                self._send_static("index.html", "text/html; charset=utf-8")
+            elif parts == ["assets", "app.js"]:
+                self._send_static("app.js", "application/javascript; charset=utf-8")
+            elif parts == ["assets", "styles.css"]:
+                self._send_static("styles.css", "text/css; charset=utf-8")
+            elif parts == ["healthz"]:
                 self._send_json(200, {"status": "ok", "service": "horizon"})
             elif parts == ["readyz"]:
                 ready = store.is_ready()

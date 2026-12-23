@@ -89,7 +89,7 @@ Clients may send an Idempotency-Key header on hospital and demand creation reque
 |---|---|---|
 | GET | /healthz | Liveness check; no authentication required |
 | GET | /readyz | Database schema readiness check; no authentication required |
-| GET | /api/v1/summary | Hospital count, open-demand count, and resource totals |
+| GET | /api/v1/summary | Hospital, open-demand, planning-run and audit-event totals, plus resource totals |
 | GET | /api/v1/hospitals | List hospitals |
 | GET | /api/v1/hospitals/{hospital_id} | Read one hospital |
 | GET | /api/v1/hospitals/{hospital_id}/inventory | Read one hospital's inventory |

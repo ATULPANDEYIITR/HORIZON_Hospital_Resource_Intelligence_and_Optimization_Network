@@ -326,6 +326,12 @@ class Store:
             open_demands = self._connection.execute(
                 "SELECT COUNT(*) FROM demands WHERE status = 'open'"
             ).fetchone()[0]
+            planning_run_count = self._connection.execute(
+                "SELECT COUNT(*) FROM planning_runs"
+            ).fetchone()[0]
+            audit_event_count = self._connection.execute(
+                "SELECT COUNT(*) FROM audit_events"
+            ).fetchone()[0]
             resource_rows = self._connection.execute(
                 """SELECT resource_type, unit, SUM(quantity) AS quantity,
                           SUM(reserved) AS reserved, SUM(min_reserve) AS min_reserve
@@ -336,7 +342,13 @@ class Store:
             item = dict(row)
             item["available"] = item["quantity"] - item["reserved"] - item["min_reserve"]
             resources.append(item)
-        return {"hospital_count": hospital_count, "open_demand_count": open_demands, "resources": resources}
+        return {
+            "hospital_count": hospital_count,
+            "open_demand_count": open_demands,
+            "planning_run_count": planning_run_count,
+            "audit_event_count": audit_event_count,
+            "resources": resources,
+        }
 
     def save_planning_run(self, plan: dict[str, Any]) -> dict[str, Any]:
         """Persist a read-only optimizer result and append its audit event atomically."""

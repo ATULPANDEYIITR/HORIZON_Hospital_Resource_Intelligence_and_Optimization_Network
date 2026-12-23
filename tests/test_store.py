@@ -24,6 +24,17 @@ class StoreTests(unittest.TestCase):
                 hospital_payload({"code": "H1", "name": "Another Hospital", "region": "Central"})
             )
 
+    def test_summary_reports_total_planning_runs_and_audit_events(self):
+        self.assertEqual(self.store.summary()["planning_run_count"], 0)
+        self.assertEqual(self.store.summary()["audit_event_count"], 1)
+        self.store.save_planning_run({
+            "generated_at": utc_now(), "demand_count": 0, "unallocated_count": 0,
+            "allocations": [], "is_dry_run": True,
+        })
+        summary = self.store.summary()
+        self.assertEqual(summary["planning_run_count"], 1)
+        self.assertEqual(summary["audit_event_count"], 2)
+
     def test_inventory_upsert_and_available_summary(self):
         item = inventory_payload({"quantity": 20, "reserved": 3, "min_reserve": 2, "unit": "beds"})
         saved = self.store.upsert_inventory(self.hospital["id"], "icu_bed", item, utc_now())

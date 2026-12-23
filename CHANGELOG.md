@@ -7,6 +7,7 @@
 - Record hospital, inventory, demand, and planning operations in an application-level audit event ledger.
 - Add bounded, filterable audit and planning-history read endpoints with tests.
 - Add a responsive same-origin dashboard for hospital registration, inventory, demand, planning, history, and activity workflows.
+- Expose total planning-run and audit-event counts in the summary API for accurate dashboard metrics.
 - Serve only allow-listed static assets with a restrictive Content Security Policy and no external frontend dependencies.
 - Include dashboard assets in Docker and add Node.js syntax and HTTP delivery checks to CI.
 
