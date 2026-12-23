@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b2b">
+  <title>HORIZON | Hospital Resource Intelligence</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="HORIZON dashboard home">
+        <span class="brand-mark" aria-hidden="true">H</span>
+        <span><strong>HORIZON</strong><small>Hospital Resource Intelligence</small></span>
+      </a>
+      <div class="connection">
+        <label class="token-field" for="api-token">
+          <span>API token</span>
+          <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="Only needed for protected deployments">
+        </label>
+        <button id="connect-button" class="button button-muted" type="button">Connect</button>
+        <span id="connection-state" class="connection-state" role="status">Checking service…</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">OPERATIONS OVERVIEW</p>
+          <h1>Hospital resource network</h1>
+          <p class="hero-copy">Monitor aggregate capacity, review demand and prepare reserve-aware allocation plans.</p>
+        </div>
+        <div class="hero-actions">
+          <button id="refresh-button" class="button button-muted" type="button">Refresh data</button>
+          <button id="plan-button" class="button button-primary" type="button">Generate dry-run plan</button>
+        </div>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section class="metrics" aria-label="Network summary">
+        <article class="metric"><span class="metric-label">Hospitals</span><strong id="metric-hospitals">—</strong><small>Registered facilities</small></article>
+        <article class="metric"><span class="metric-label">Open demands</span><strong id="metric-demands">—</strong><small>Active resource requests</small></article>
+        <article class="metric"><span class="metric-label">Planning runs</span><strong id="metric-runs">—</strong><small>Saved dry-run snapshots</small></article>
+        <article class="metric"><span class="metric-label">Audit events</span><strong id="metric-events">—</strong><small>Recent recorded operations</small></article>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">CAPACITY</p><h2>Resource availability</h2></div>
+          <span class="section-note">Grouped by resource and unit</span>
+        </div>
+        <div id="resource-cards" class="resource-grid"><p class="empty">Connect to HORIZON to load resource totals.</p></div>
+      </section>
+
+      <section class="work-grid">
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">FACILITIES</p><h2>Hospital registry</h2></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Code</th><th>Hospital</th><th>Region</th></tr></thead><tbody id="hospital-rows"><tr><td colspan="3" class="empty">No data loaded.</td></tr></tbody></table></div>
+        </article>
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">INVENTORY</p><h2>Stock position</h2></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Resource</th><th>Quantity</th><th>Available</th></tr></thead><tbody id="inventory-rows"><tr><td colspan="4" class="empty">No data loaded.</td></tr></tbody></table></div>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">DEMAND MANAGEMENT</p><h2>Open and closed demands</h2></div>
+          <span class="section-note">Higher priority is processed first</span>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Hospital</th><th>Resource</th><th>Requested</th><th>Priority</th><th>Status</th><th>Action</th></tr></thead><tbody id="demand-rows"><tr><td colspan="6" class="empty">No data loaded.</td></tr></tbody></table></div>
+      </section>
+
+      <section class="forms-grid">
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">FACILITY SETUP</p><h2>Register hospital</h2></div></div>
+          <form id="hospital-form" class="form-grid">
+            <label>Hospital code<input name="code" minlength="2" maxlength="32" required placeholder="NORTH-01"></label>
+            <label>Hospital name<input name="name" minlength="2" maxlength="120" required placeholder="North General Hospital"></label>
+            <label>Region<input name="region" minlength="2" maxlength="80" required placeholder="North"></label>
+            <button class="button button-primary" type="submit">Register hospital</button>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">STOCK UPDATE</p><h2>Update inventory</h2></div></div>
+          <form id="inventory-form" class="form-grid">
+            <label class="wide">Hospital<select name="hospital_id" id="inventory-hospital" required><option value="">Register or load a hospital first</option></select></label>
+            <label>Resource type<input name="resource_type" required pattern="[a-z][a-z0-9_]{0,63}" placeholder="icu_bed"></label>
+            <label>Unit<input name="unit" required maxlength="24" pattern="[a-z][a-z0-9_-]{0,23}" value="units"></label>
+            <label>Quantity<input name="quantity" type="number" min="0" max="10000000" step="1" required value="0"></label>
+            <label>Reserved<input name="reserved" type="number" min="0" max="10000000" step="1" required value="0"></label>
+            <label>Minimum reserve<input name="min_reserve" type="number" min="0" max="10000000" step="1" required value="0"></label>
+            <button class="button button-primary" type="submit">Save inventory</button>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">RESOURCE REQUEST</p><h2>Create demand</h2></div></div>
+          <form id="demand-form" class="form-grid">
+            <label class="wide">Receiving hospital<select name="hospital_id" id="demand-hospital" required><option value="">Register or load a hospital first</option></select></label>
+            <label>Resource type<input name="resource_type" required pattern="[a-z][a-z0-9_]{0,63}" placeholder="oxygen"></label>
+            <label>Unit<input name="unit" required maxlength="24" pattern="[a-z][a-z0-9_-]{0,23}" value="units"></label>
+            <label>Quantity<input name="quantity" type="number" min="1" max="10000000" step="1" required value="1"></label>
+            <label>Priority<select name="priority"><option value="1">1 · Low</option><option value="2">2</option><option value="3" selected>3 · Medium</option><option value="4">4</option><option value="5">5 · Urgent</option></select></label>
+            <button class="button button-primary" type="submit">Create demand</button>
+          </form>
+        </article>
+      </section>
+
+      <section class="work-grid">
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">OPTIMIZATION</p><h2>Latest planning result</h2></div><span id="plan-status" class="pill">No plan generated</span></div>
+          <div id="plan-output" class="plan-output"><p class="empty">Generate a dry-run plan to review possible transfers.</p></div>
+        </article>
+        <article class="panel">
+          <div class="section-heading"><div><p class="eyebrow">HISTORY</p><h2>Recent planning runs</h2></div></div>
+          <div id="run-history" class="history-list"><p class="empty">No saved plans yet.</p></div>
+        </article>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading"><div><p class="eyebrow">TRACEABILITY</p><h2>Recent activity</h2></div><span class="section-note">Latest recorded changes</span></div>
+        <div id="audit-history" class="history-list"><p class="empty">No activity loaded.</p></div>
+      </section>
+    </main>
+
+    <footer>
+      <span>HORIZON · Operational resource planning</span>
+      <span>Recommendations are dry runs. Verify local policy and obtain human approval before action.</span>
+    </footer>
+  </div>
+</body>
+</html>

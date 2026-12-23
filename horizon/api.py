@@ -93,7 +93,10 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
             self._send_json(status, {"error": message}, headers)
 
         def _authorize(self, path: str) -> bool:
-            if path in ("/healthz", "/readyz") or api_token is None:
+            if path in (
+                "/healthz", "/readyz", "/", "/dashboard",
+                "/assets/app.js", "/assets/styles.css",
+            ) or api_token is None:
                 return True
             supplied = self.headers.get("Authorization", "")
             expected = f"Bearer {api_token}"

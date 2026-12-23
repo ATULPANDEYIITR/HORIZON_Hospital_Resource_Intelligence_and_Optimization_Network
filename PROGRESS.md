@@ -34,7 +34,11 @@
 - Added saved dry-run plan snapshots with stable run IDs, detail retrieval, and bounded paginated history.
 - Added a read-only audit endpoint with bounded pagination and event-type filtering.
 - Extended storage and HTTP tests for audit capture, planning-run persistence, list pagination, and filter validation.
-- GitHub Actions verification for this pass is pending.
+- GitHub Actions run 51230662943 passed all five jobs: Python 3.11, 3.12, 3.13 and 3.14 (29 tests each), plus C++17 build/CTest.
+- Added a responsive, self-hosted dashboard for hospital registration, inventory updates, demand creation/closure, dry-run planning, plan history, and activity review.
+- Dashboard static files are served from an exact allow-list with a restrictive same-origin Content Security Policy. Static files are public so users can enter a token; operational API routes remain bearer-protected.
+- Added Docker image inclusion, Node.js syntax validation in CI, and HTTP tests for dashboard delivery and token-protected deployment access.
+- Dashboard commit verification is pending.
 
 ## Completed work
 

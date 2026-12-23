@@ -182,6 +182,24 @@ class ApiSecurityTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             response.read()
             connection.close()
+
+            # The static dashboard is public so a user can enter the token;
+            # data-bearing API endpoints remain protected.
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            page = response.read().decode("utf-8")
+            connection.close()
+            self.assertEqual(response.status, 200)
+            self.assertIn("HORIZON | Hospital Resource Intelligence", page)
+
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request("GET", "/assets/app.js")
+            response = connection.getresponse()
+            script = response.read().decode("utf-8")
+            connection.close()
+            self.assertEqual(response.status, 200)
+            self.assertIn("use strict", script)
         finally:
             server.shutdown()
             server.server_close()

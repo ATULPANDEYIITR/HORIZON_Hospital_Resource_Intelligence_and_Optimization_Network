@@ -33,7 +33,7 @@ No Python package installation is required.
     cd HORIZON_Hospital_Resource_Intelligence_and_Optimization_Network
     python main.py
 
-The service listens on http://127.0.0.1:8000 by default and creates data/horizon.db on first use. The local default binds only to the loopback interface. Stop it with Ctrl+C.
+The service listens on http://127.0.0.1:8000 by default and creates data/horizon.db on first use. The local default binds only to the loopback interface. Open http://127.0.0.1:8000/ for the browser dashboard. Stop the service with Ctrl+C.
 
 Check service health:
 
@@ -171,7 +171,7 @@ Build and test the C++17 demonstration:
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
 
-GitHub Actions runs Python tests on Python 3.11, 3.12, 3.13, and 3.14, plus the C++17 CMake/CTest job on pushes and pull requests targeting main. The workflow uses the current Node 24-compatible major releases of the official checkout and Python setup actions.
+GitHub Actions runs Python tests on Python 3.11, 3.12, 3.13, and 3.14, a Node.js syntax and asset-presence check for the browser dashboard, plus the C++17 CMake/CTest job on pushes and pull requests targeting main. The workflow uses the current Node 24-compatible major releases of the official checkout and Python setup actions.
 
 ## Container deployment
 
@@ -185,7 +185,7 @@ Set HORIZON_API_TOKEN in .env to a randomly generated value of at least 24 chara
     docker compose ps
     docker compose logs -f horizon
 
-The service is available at http://127.0.0.1:8000. Authenticate API requests with the bearer token. Health checks use /healthz and do not require authentication.
+The browser dashboard is available at http://127.0.0.1:8000/ and the JSON API is available under /api/v1/. The dashboard page and static assets are public so users can enter the bearer token; operational API routes still require the token on non-loopback listeners. Health and readiness checks use /healthz and /readyz and do not require authentication.
 
 Stop the container without deleting its persistent data volume:
 

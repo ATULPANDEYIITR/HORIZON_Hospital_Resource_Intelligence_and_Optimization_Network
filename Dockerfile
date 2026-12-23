@@ -8,6 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY horizon ./horizon
+COPY web ./web
 COPY main.py ./main.py
 RUN addgroup --system horizon && adduser --system --ingroup horizon horizon \
     && mkdir -p /data && chown -R horizon:horizon /app /data

@@ -20,6 +20,8 @@ HORIZON is an aggregate hospital resource intelligence and planning service. It 
 - [x] Document setup, usage, API, configuration, architecture, security, deployment, and troubleshooting.
 - [x] Persist dry-run planning snapshots and expose bounded planning-run history.
 - [x] Record key aggregate operational changes in an application-level audit-event ledger.
+- [x] Provide a responsive browser dashboard using same-origin, dependency-free static assets.
+- [x] Include dashboard assets in the container image and check JavaScript syntax in CI.
 - [ ] Verify a fresh Git clone using documented setup commands.
 - [x] Record remaining blockers and limitations in PROGRESS.md.
 
