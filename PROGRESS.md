@@ -39,6 +39,7 @@
 - The first dashboard CI run 51231278965 exposed a missing static-file handler: the authentication allow-list was present, but root and asset routes returned 404. The failed Python 3.13 and 3.14 jobs captured this regression; no failure was hidden.
 - Added the missing allow-listed handler for /, /dashboard, /assets/app.js, and /assets/styles.css. Static files are public so users can enter a token; operational API routes remain bearer-protected.
 - Corrected the dashboard counters to use total database counts for planning runs and audit events, rather than bounded recent-history list lengths.
+- Added a store-level summary test for planning-run and audit-event totals.
 - Docker image inclusion, Node.js syntax validation in CI, and HTTP tests for dashboard delivery and token-protected access are in place. Verification of the corrective commit is pending.
 
 ## Completed work
