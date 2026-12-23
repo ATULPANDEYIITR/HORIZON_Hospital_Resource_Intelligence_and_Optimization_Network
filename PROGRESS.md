@@ -40,7 +40,18 @@
 - Added the missing allow-listed handler for /, /dashboard, /assets/app.js, and /assets/styles.css. Static files are public so users can enter a token; operational API routes remain bearer-protected.
 - Corrected the dashboard counters to use total database counts for planning runs and audit events, rather than bounded recent-history list lengths.
 - Added a store-level summary test for planning-run and audit-event totals.
-- Docker image inclusion, Node.js syntax validation in CI, and HTTP tests for dashboard delivery and token-protected access are in place. Verification of the corrective commit is pending.
+- Docker image inclusion, Node.js syntax validation in CI, and HTTP tests for dashboard delivery and token-protected access are in place.
+- Final corrective workflow run 51231564017 passed all six jobs: Python 3.11, 3.12, 3.13, and 3.14 (30 tests per version), C++17 build/CTest, and browser dashboard Node.js syntax plus asset-presence checks.
+- Dashboard static assets are allow-listed and served with a restrictive same-origin Content Security Policy; API data endpoints remain bearer-protected on non-loopback listeners.
+- The dashboard overview uses database totals for planning runs and audit events, while recent history remains bounded to the latest records.
+- The initial dashboard CI regression was recorded in run 51231278965 and fixed before the final successful run; no failing result was hidden.
+
+## Recent refinement commits
+
+- 251f750fe8b6dd8e76e9166cbc061a30066d244b feat: persist planning history and operational audit events
+- f2e340e82f9a77d147acccbeda1e24d470cf442e feat: add self-hosted hospital operations dashboard
+- c57f9f709711bbe9f7f10c72885f228f8069a1f8 fix: serve dashboard assets and correct overview totals
+- 2e9c3ed19a8d6e5e7490d84e4618fafe25f996e fix: report total planning and audit activity counts
 
 ## Completed work
 
