@@ -53,6 +53,16 @@
 - c57f9f709711bbe9f7f10c72885f228f8069a1f8 fix: serve dashboard assets and correct overview totals
 - 2e9c3ed19a8d6e5e7490d84e4618fafe25f996e fix: report total planning and audit activity counts
 
+## Refinement pass: database backup utility
+
+- Starting main branch head verified as c75e2ca2ac1b9b685ff51c760c07e278fe9b44a9.
+- Added `python -m horizon.backup` for consistent SQLite online backups while HORIZON is running, including committed write-ahead-log data.
+- The utility opens the source read-only, verifies the completed copy with `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, then publishes the backup only after both checks pass.
+- Backup destinations are protected from accidental replacement by default; `--overwrite` is an explicit opt-in and the verified temporary file is atomically moved into place.
+- Added tests for live-database snapshots, data independence, integrity, foreign-key validation, destination protection, explicit overwrite, missing source, and source/destination collision.
+- Added PowerShell and Linux/macOS commands plus restore cautions. Scheduled and off-site retention, restore automation, and a full disaster-recovery exercise remain out of scope.
+- CI verification for this refinement is recorded after the workflow completes.
+
 ## Completed work
 
 - [x] Read and push access verified.

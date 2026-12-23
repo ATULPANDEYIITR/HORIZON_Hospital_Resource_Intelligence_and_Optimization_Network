@@ -14,6 +14,7 @@
 - Never use a receiving hospital as a donor for its own demand.
 - Keep incompatible units separate.
 - Persist operational records, optimizer snapshots, and application-level audit events in SQLite without third-party Python packages.
+- Create consistent SQLite backups while the service is running, with integrity checks and overwrite protection.
 - Review prior planning runs and filter bounded audit-event history through read-only API endpoints.
 - Return JSON errors and apply request-size, field, type, and range validation.
 - Require bearer-token authentication when the service binds to a non-loopback address.
@@ -128,6 +129,39 @@ Settings are read from environment variables:
 Copy .env.example to .env when using a tool that loads dotenv files. The application itself reads process environment variables and does not parse .env automatically. Never commit a real token or database file.
 
 For example, to expose the API on a private network, set HORIZON_HOST=0.0.0.0 and provide a random HORIZON_API_TOKEN value of at least 24 characters. Send the token as Authorization: Bearer YOUR_TOKEN. The health endpoint is intentionally unauthenticated for service monitoring. Do not expose plain HTTP directly to the public internet; terminate TLS at a trusted reverse proxy and restrict network access.
+
+## Database backup and restore
+
+Create a consistent backup without stopping the running service. The command uses SQLite's online backup API, so committed data in the write-ahead log is included. It verifies the backup with SQLite integrity and foreign-key checks before publishing the destination file.
+
+PowerShell example:
+
+    New-Item -ItemType Directory -Force .\backups | Out-Null
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    python -m horizon.backup --source .\data\horizon.db --destination ".\backups\horizon-$stamp.db"
+
+Linux/macOS example:
+
+    mkdir -p backups
+    python -m horizon.backup --source ./data/horizon.db --destination "./backups/horizon-$(date -u +%Y%m%dT%H%M%SZ).db"
+
+The source defaults to HORIZON_DB_PATH when --source is omitted. The destination must be a new file by default. To replace an existing backup intentionally, add --overwrite. The command writes a JSON result with the destination, file size, timestamp, and verification status. A failed verification does not publish the backup.
+
+Restore procedure:
+
+1. Stop HORIZON cleanly.
+2. Preserve the current database file before replacing it.
+3. Remove stale SQLite -wal and -shm sidecar files only after the service has stopped.
+4. Copy the selected verified backup to the configured HORIZON_DB_PATH.
+5. Start HORIZON and check /readyz.
+
+PowerShell example, when using the default database path:
+
+    Copy-Item .\data\horizon.db .\data\horizon-before-restore.db
+    Remove-Item .\data\horizon.db-wal, .\data\horizon.db-shm -ErrorAction SilentlyContinue
+    Copy-Item .\backups\horizon-backup.db .\data\horizon.db -Force
+
+Use a new timestamped destination for routine backups. Store copies outside the host running HORIZON and define a retention schedule for operational use. This command creates on-demand local backups; it does not schedule backups, upload off-site copies, or test a full disaster-recovery process.
 
 ## Architecture
 

@@ -21,6 +21,7 @@ HORIZON is an aggregate hospital resource intelligence and planning service. It 
 - [x] Persist dry-run planning snapshots and expose bounded planning-run history.
 - [x] Record key aggregate operational changes in an application-level audit-event ledger.
 - [x] Provide a responsive browser dashboard using same-origin, dependency-free static assets.
+- [x] Provide a verified SQLite online-backup command with no-overwrite-by-default behavior.
 - [x] Include dashboard assets in the container image and check JavaScript syntax in CI.
 - [ ] Verify a fresh Git clone using documented setup commands.
 - [x] Record remaining blockers and limitations in PROGRESS.md.
@@ -30,7 +31,7 @@ HORIZON is an aggregate hospital resource intelligence and planning service. It 
 1. **Foundation:** inspect the repository, verify access, record the baseline, and establish scope.
 2. **Core service:** implement validated domain data, SQLite persistence, hospital/inventory/demand endpoints, and a read-only allocation planner.
 3. **Reliability and security:** enforce input limits, reject malformed JSON and duplicate keys, secure non-loopback access, and add automated tests.
-4. **Build and operations:** retain a tested C++17 demo, add CI and container deployment, and document operations.
+4. **Build and operations:** retain a tested C++17 demo, add CI and container deployment, provide a verified on-demand SQLite backup command, and document operations.
 5. **Final verification:** run the complete test suites, inspect the published branch, and record any unavailable capabilities.
 
 ## Engineering decisions
