@@ -165,7 +165,7 @@ Build and test the C++17 demonstration:
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
 
-GitHub Actions runs Python tests on Python 3.11, 3.12, and 3.13, plus the C++17 CMake/CTest job on pushes and pull requests targeting main.
+GitHub Actions runs Python tests on Python 3.11, 3.12, 3.13, and 3.14, plus the C++17 CMake/CTest job on pushes and pull requests targeting main. The workflow uses the current Node 24-compatible major releases of the official checkout and Python setup actions.
 
 ## Container deployment
 

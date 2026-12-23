@@ -23,7 +23,8 @@
 - Added tests for duplicate request replay, idempotency key conflicts, key validation, readiness, and incompatible unit separation.
 - GitHub Actions run 51228967833 passed: Python 3.11, 3.12, 3.13 and C++17 build/CTest all succeeded.
 - Python 3.11 log confirms 26 tests passed in 4.275 seconds.
-- The workflow emitted a Node.js 20 deprecation warning for the previous action versions; a follow-up CI maintenance change upgrades to current Node 24-compatible major releases and adds Python 3.14 coverage. Its verification is pending.
+- CI maintenance run 51229213245 passed all five jobs: Python 3.11, 3.12, 3.13, 3.14, and C++17 build/CTest.
+- Upgraded actions/checkout and actions/setup-python to Node 24-compatible v7 releases; the Python 3.14 run completed all 26 tests and no longer emitted the Node.js 20 deprecation warning.
 
 ## Completed work
 
