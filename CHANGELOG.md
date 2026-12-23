@@ -7,6 +7,8 @@
 - Add a database readiness endpoint and use it in Docker health checks.
 - Add planning summaries grouped by resource type and unit to avoid misleading cross-unit totals.
 - Expand API and planner tests for retries, key conflicts, readiness, and unit-safe metrics.
+- Upgrade GitHub Actions to current Node 24-compatible major releases and add Python 3.14 CI coverage.
+- Add per-job timeouts and cancel superseded CI runs on the same branch.
 
 All notable project changes are recorded here.
 

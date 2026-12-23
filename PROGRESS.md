@@ -21,7 +21,9 @@
 - Updated Docker and Compose health checks to use /readyz.
 - Added planning summaries grouped by resource type and unit, with per-resource fulfillment rates.
 - Added tests for duplicate request replay, idempotency key conflicts, key validation, readiness, and incompatible unit separation.
-- Verification of this refinement commit is pending GitHub Actions.
+- GitHub Actions run 51228967833 passed: Python 3.11, 3.12, 3.13 and C++17 build/CTest all succeeded.
+- Python 3.11 log confirms 26 tests passed in 4.275 seconds.
+- The workflow emitted a Node.js 20 deprecation warning for the previous action versions; a follow-up CI maintenance change upgrades to current Node 24-compatible major releases and adds Python 3.14 coverage. Its verification is pending.
 
 ## Completed work
 
