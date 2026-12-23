@@ -1,0 +1,31 @@
+services:
+  horizon:
+    build: .
+    image: horizon-hospital-resource-network:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HORIZON_HOST: 0.0.0.0
+      HORIZON_PORT: "8000"
+      HORIZON_DB_PATH: /data/horizon.db
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - horizon-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  horizon-data:

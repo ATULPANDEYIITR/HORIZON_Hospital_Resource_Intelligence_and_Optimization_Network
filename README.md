@@ -1,1 +1,199 @@
-# HORIZON_Hospital_Resource_Intelligence_and_Optimization_Network
+# HORIZON
+
+**Hospital Resource Intelligence and Optimization Network** is a lightweight, self-hosted service for tracking aggregate hospital resources and producing reserve-aware transfer recommendations. It includes a Python JSON API backed by SQLite and a separately buildable C++17 planning demonstration.
+
+> HORIZON is an operational planning aid, not a clinical decision-support system. It does not store patient records, recommend treatment, dispatch resources, or execute transfers. A generated plan is a dry run and must be reviewed by an authorized human before any real-world action.
+
+## Features
+
+- Register hospitals using a unique code, name, and region.
+- Track resource quantities, already-reserved stock, minimum safety reserves, and units.
+- Record additional demand at a receiving hospital with a priority from 1 (lowest) to 5 (highest).
+- Generate deterministic transfer recommendations across hospitals.
+- Preserve both reserved quantities and minimum safety reserves.
+- Never use a receiving hospital as a donor for its own demand.
+- Keep incompatible units separate.
+- Persist records in SQLite without third-party Python packages.
+- Return JSON errors and apply request-size, field, type, and range validation.
+- Require bearer-token authentication when the service binds to a non-loopback address.
+- Include Python unit and HTTP integration tests, C++17 smoke tests, GitHub Actions CI, and container deployment files.
+
+## Requirements
+
+- Python 3.11 or newer for the API and test suite.
+- CMake 3.20 or newer and a C++17 compiler for the optional native demo.
+- Docker Engine with the Compose plugin for container deployment.
+
+No Python package installation is required.
+
+## Run locally
+
+    git clone https://github.com/ATULPANDEYIITR/HORIZON_Hospital_Resource_Intelligence_and_Optimization_Network.git
+    cd HORIZON_Hospital_Resource_Intelligence_and_Optimization_Network
+    python main.py
+
+The service listens on http://127.0.0.1:8000 by default and creates data/horizon.db on first use. The local default binds only to the loopback interface. Stop it with Ctrl+C.
+
+Check service health:
+
+    curl http://127.0.0.1:8000/healthz
+
+Expected response:
+
+    {"status":"ok","service":"horizon"}
+
+## API workflow
+
+All API payloads are JSON objects. Use Content-Type: application/json for write requests.
+
+### 1. Register hospitals
+
+    curl -X POST http://127.0.0.1:8000/api/v1/hospitals \
+      -H "Content-Type: application/json" \
+      -d '{"code":"NORTH-01","name":"North General Hospital","region":"North"}'
+
+The response contains a generated id. Save it for subsequent inventory and demand requests. Register each hospital only once; code is unique.
+
+### 2. Record inventory
+
+    curl -X PUT http://127.0.0.1:8000/api/v1/hospitals/HOSPITAL_ID/inventory/icu_bed \
+      -H "Content-Type: application/json" \
+      -d '{"quantity":20,"reserved":3,"min_reserve":2,"unit":"beds"}'
+
+The transferable quantity is quantity minus reserved minus min_reserve. In this example, 15 beds can be considered by the planner. Updating an existing hospital/resource pair replaces its inventory figures; it does not create a transfer transaction.
+
+Resource type names must start with a lowercase letter and may contain lowercase letters, digits, and underscores. Use the same resource type and unit at all hospitals that may exchange that resource.
+
+### 3. Record demand
+
+    curl -X POST http://127.0.0.1:8000/api/v1/demands \
+      -H "Content-Type: application/json" \
+      -d '{"hospital_id":"RECEIVING_HOSPITAL_ID","resource_type":"icu_bed","quantity":8,"priority":5,"unit":"beds"}'
+
+A demand represents additional quantity needed by the receiving hospital. Priority is optional and defaults to 3. Valid priorities are integers from 1 through 5.
+
+### 4. Generate a plan
+
+    curl -X POST http://127.0.0.1:8000/api/v1/optimize
+
+The endpoint returns a plan with a generated timestamp, transfer suggestions, and per-demand allocated/unfilled quantities. It is read-only: it does not change inventory, reserve stock, close demands, or mark transfers as complete. The same database state produces the same allocation ordering.
+
+### Read endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /healthz | Liveness check; no authentication required |
+| GET | /api/v1/summary | Hospital count, open-demand count, and resource totals |
+| GET | /api/v1/hospitals | List hospitals |
+| GET | /api/v1/hospitals/{hospital_id} | Read one hospital |
+| GET | /api/v1/hospitals/{hospital_id}/inventory | Read one hospital's inventory |
+| GET | /api/v1/inventory | Read inventory across all hospitals |
+| GET | /api/v1/demands | Read open and closed demand records |
+
+### Write endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /api/v1/hospitals | Register a hospital |
+| PUT | /api/v1/hospitals/{hospital_id}/inventory/{resource_type} | Create or replace one inventory record |
+| POST | /api/v1/demands | Record additional resource demand |
+| PATCH | /api/v1/demands/{demand_id} | Close a demand using {"status":"closed"} |
+| POST | /api/v1/optimize | Generate a read-only plan |
+
+Errors use a JSON object such as {"error":"Hospital not found."}. Common status codes are 400 for invalid input, 401 for missing/invalid authentication, 404 for unknown resources or routes, 409 for uniqueness conflicts, and 500 for unexpected server errors.
+
+## Configuration
+
+Settings are read from environment variables:
+
+| Variable | Default | Description |
+|---|---|---|
+| HORIZON_HOST | 127.0.0.1 | IPv4 bind address. Non-loopback addresses require a bearer token. |
+| HORIZON_PORT | 8000 | TCP port, from 1 through 65535. |
+| HORIZON_DB_PATH | ./data/horizon.db | SQLite database location. |
+| HORIZON_API_TOKEN | unset | Optional bearer token for local binding; mandatory for non-loopback binding. Must be at least 24 non-whitespace characters. |
+| HORIZON_LOG_LEVEL | INFO | Python logging level. |
+
+Copy .env.example to .env when using a tool that loads dotenv files. The application itself reads process environment variables and does not parse .env automatically. Never commit a real token or database file.
+
+For example, to expose the API on a private network, set HORIZON_HOST=0.0.0.0 and provide a random HORIZON_API_TOKEN value of at least 24 characters. Send the token as Authorization: Bearer YOUR_TOKEN. The health endpoint is intentionally unauthenticated for service monitoring. Do not expose plain HTTP directly to the public internet; terminate TLS at a trusted reverse proxy and restrict network access.
+
+## Architecture
+
+    HTTP clients
+        |
+        v
+    horizon.api  -- JSON routes, input limits, bearer authentication
+        |
+        +------ horizon.domain   -- normalization and validation
+        |
+        +------ horizon.store    -- SQLite persistence and transactions
+        |
+        +------ horizon.planner  -- deterministic reserve-aware dry-run planner
+
+- main.py: environment configuration and service lifecycle.
+- horizon/api.py: standard-library HTTP server and JSON API.
+- horizon/domain.py: strict payload validation and generated identifiers/timestamps.
+- horizon/store.py: SQLite schema, indexes, parameterized operations, and serialized thread-safe access.
+- horizon/planner.py: deterministic allocation recommendations.
+- main.cpp and CMakeLists.txt: independent C++17 planner demonstration and CTest smoke target.
+- tests/: domain, persistence, planner, security, and HTTP integration tests.
+
+## Planning behavior and limitations
+
+The planner uses a deterministic greedy heuristic. It processes higher-priority demands first, then earlier-created demands, and chooses donor hospitals with the largest remaining transferable quantity first. Ties are resolved by hospital code and ID. It subtracts both reserved stock and minimum safety reserves before allocating.
+
+This first version does not model travel time, geography, cold-chain constraints, resource compatibility beyond resource type and unit, staffing qualifications, replenishment lead times, transfer costs, or simultaneous multi-resource bundles. It is not a global mathematical optimizer. Recommendations are not dispatched or written back into inventory. Validate local policy and operational constraints before acting on any recommendation.
+
+SQLite is intended for a single service instance and modest datasets. The store serializes access through one connection. For high availability, multi-instance workloads, or large operational deployments, replace SQLite with a managed transactional database and add organizational identity, role-based permissions, audit retention, backups, and monitored TLS termination.
+
+## Tests and native build
+
+Run Python compile checks and the full unit/integration suite:
+
+    python -m compileall -q horizon main.py tests
+    python -m unittest discover -s tests -v
+
+Build and test the C++17 demonstration:
+
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --parallel
+    ctest --test-dir build --output-on-failure
+
+GitHub Actions runs Python tests on Python 3.11, 3.12, and 3.13, plus the C++17 CMake/CTest job on pushes and pull requests targeting main.
+
+## Container deployment
+
+The provided Compose configuration publishes the service only on host loopback, runs it as a non-root user, makes the container root filesystem read-only, drops Linux capabilities, and stores SQLite data in a named volume.
+
+    cp .env.example .env
+
+Set HORIZON_API_TOKEN in .env to a randomly generated value of at least 24 characters, then run:
+
+    docker compose up --build -d
+    docker compose ps
+    docker compose logs -f horizon
+
+The service is available at http://127.0.0.1:8000. Authenticate API requests with the bearer token. Health checks use /healthz and do not require authentication.
+
+Stop the container without deleting its persistent data volume:
+
+    docker compose down
+
+Do not run docker compose down -v unless you intentionally want to delete the persisted application data.
+
+## Troubleshooting
+
+- Port already in use: set HORIZON_PORT to an unused port and update the client URL.
+- Non-loopback startup rejected: set a strong HORIZON_API_TOKEN before changing HORIZON_HOST from 127.0.0.1.
+- 401 response: include the exact Authorization: Bearer ... header.
+- 400 response: confirm JSON content type, required fields, integer values, allowed priorities, and the quantity/reserve relationship.
+- 404 response: verify the hospital or demand ID and endpoint path.
+- 409 response: hospital codes must be unique.
+- Database locked or unavailable: ensure only the intended service instance uses the SQLite file and that the process can write to its parent directory.
+- Compose refuses to start: set HORIZON_API_TOKEN in .env before running docker compose up.
+- Health check fails: inspect docker compose logs horizon, confirm port 8000 is available, and check container health status.
+
+## Security and data handling
+
+HORIZON stores aggregate operational resource information only. The API has no patient, diagnosis, treatment, or clinical-note fields. Do not place patient-identifiable information in hospital names, resource names, or other fields. Loopback binding is the default; network listeners require bearer authentication. The API does not provide TLS, user identity, role-based access control, audit logging, or automatic backups. Add those controls in the deployment environment before using the service for sensitive operational workflows.

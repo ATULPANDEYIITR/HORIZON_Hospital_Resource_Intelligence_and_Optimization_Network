@@ -2,38 +2,53 @@
 
 ## Baseline
 
-- Repository: `ATULPANDEYIITR/HORIZON_Hospital_Resource_Intelligence_and_Optimization_Network`
-- Target branch: `main` (unprotected at baseline).
-- Baseline commit: `96d9f0f76c9e026fcf100a505798d4eaacc0b5ec`.
-- Backup reference: baseline SHA recorded. The available GitHub integration does not expose tag creation, so the `backup-before-agent` tag could not be pushed.
-- Access: authenticated as repository owner; GitHub reported `admin: true` and `push: true`.
+- Repository: ATULPANDEYIITR/HORIZON_Hospital_Resource_Intelligence_and_Optimization_Network
+- Target branch: main; branch protection was disabled at baseline.
+- Baseline commit: 96d9f0f76c9e026fcf100a505798d4eaacc0b5ec.
+- Backup reference: the baseline SHA is preserved. The connected GitHub integration does not expose tag creation, so backup-before-agent could not be pushed.
+- Access: authenticated as repository owner; GitHub reported admin=true and push=true.
 - Baseline files: .gitignore, CMakeLists.txt, README.md, main.cpp, and main.py.
-- Baseline behavior: both entry points printed initialization messages; CMake configure/build succeeded. No tests, application API, persistence, CI, or meaningful documentation existed.
+- Baseline behavior: both entry points printed initialization messages; CMake configure/build succeeded. No tests, application API, persistence, CI, or substantive documentation existed.
 - Issues and pull requests: none found.
-- Fresh clone: blocked because this environment cannot resolve github.com. GitHub API reads and writes are available.
+- Fresh clone: blocked because this environment cannot resolve github.com. GitHub API reads and writes remained available.
 
-## Decisions
-
-- Implement aggregate operational resource planning only; do not collect patient-identifiable or clinical data.
-- Use a standard-library Python API and SQLite persistence.
-- Retain the existing C++17/CMake entry point as a separately tested planning demonstration.
-- Keep recommendations read-only and preserve reserved and minimum-reserve quantities.
-- Require bearer authentication for non-loopback API listeners.
-- Do not claim deployment or a live URL without an available target and credentials.
-
-## Work log
+## Completed work
 
 - [x] Read and push access verified.
-- [x] Baseline branch, history, tree, README, source, and configuration inspected.
+- [x] Baseline branch, history, root tree, README, source, and configuration inspected.
 - [x] Baseline Python and CMake/C++ commands executed.
-- [x] Plan and definition of done recorded.
-- [ ] Implement and publish service and planner.
-- [ ] Publish automated tests and CI.
-- [ ] Publish deployment configuration and full documentation.
-- [ ] Re-read published branch and run clean-copy verification.
+- [x] PLAN.md and definition of done committed.
+- [x] Standard-library Python JSON API implemented.
+- [x] SQLite schema, constraints, indexes, persistence operations, and thread-safe access implemented.
+- [x] Hospital registration, inventory updates, demand creation/closure, and summary endpoints implemented.
+- [x] Deterministic dry-run planner implemented; reservations and minimum reserves are protected.
+- [x] Strict field/type/range validation, duplicate JSON key rejection, 1 MiB body limit, connection timeout, JSON errors, and security headers implemented.
+- [x] Bearer authentication required for non-loopback binding.
+- [x] C++17 planner demo and CMake/CTest smoke test implemented.
+- [x] Python tests added for validation, persistence, planner behavior, and HTTP/security integration.
+- [x] GitHub Actions CI added for Python 3.11, 3.12, 3.13 and C++17.
+- [x] Dockerfile and Compose configuration added with non-root user, read-only root filesystem, dropped capabilities, loopback port publishing, and persistent data volume.
+- [x] README.md, CHANGELOG.md, .env.example, .gitignore, and .dockerignore updated.
+- [x] Changes pushed to main through fast-forward commits.
+- [x] Local verification passed: 23 Python tests; CMake C++17 build; 1/1 CTest.
+- [ ] Confirm GitHub Actions workflow result for the final commit.
+- [ ] Run a true fresh clone and container image build when network/Docker access exists.
 
-## Blockers
+## Commits
 
-- Backup tag creation is unavailable through the connected GitHub actions; the baseline SHA above is preserved.
-- A fresh git clone is blocked by DNS resolution. Remote operations will use the authenticated GitHub integration.
-- Docker CLI and deployment credentials are not available in this environment. Container configuration can be prepared, but an image build or live deployment cannot be claimed.
+- 91554b294e8465c0223e5d2995e4e89b3180d561 docs: record HORIZON implementation plan and baseline
+- 37767dd14c9bb56a2860aaf52e6f37b66f2e37de feat: implement hospital resource planning service
+- ccecdeac73059e11b7b329486466c9bf8c4bb575 test: cover HORIZON validation storage planning and API
+- The current operations/documentation commit is recorded in Git history after publication.
+
+## Engineering decisions and limitations
+
+- HORIZON manages aggregate operational resource counts only; it is not a patient record or clinical decision system.
+- SQLite and one serialized connection are intended for one service instance and modest workloads. Multi-instance/high-availability deployment needs a managed database.
+- The allocation algorithm is a deterministic greedy heuristic, not a global optimizer. It does not model geography, travel time, staff qualifications, cold-chain requirements, or transport costs.
+- Optimization is read-only. Real-world transfers require authorized human review and separate operational execution.
+- The API does not provide TLS, organization identity, role-based access control, audit retention, or automatic backups. Use a trusted TLS reverse proxy and add these controls before sensitive operational use.
+- Docker CLI was not installed; the image could not be built or Compose configuration executed here.
+- No deployment credentials or target environment were configured; no live deployment URL exists.
+- The backup tag could not be created through the connected GitHub integration; the original SHA remains recorded above.
+- A fresh git clone was blocked by DNS resolution. Repository files and commits were verified through GitHub API access.
