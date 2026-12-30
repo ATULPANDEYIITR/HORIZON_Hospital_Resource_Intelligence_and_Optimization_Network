@@ -23,6 +23,7 @@ HORIZON is an aggregate hospital resource intelligence and planning service. It 
 - [x] Provide a responsive browser dashboard using same-origin, dependency-free static assets.
 - [x] Provide a verified SQLite online-backup command with no-overwrite-by-default behavior.
 - [x] Include dashboard assets in the container image and check JavaScript syntax in CI.
+- [x] Expose Prometheus-compatible request counters, response-time histograms, and aggregate resource metrics with bounded labels.
 - [ ] Verify a fresh Git clone using documented setup commands.
 - [x] Record remaining blockers and limitations in PROGRESS.md.
 

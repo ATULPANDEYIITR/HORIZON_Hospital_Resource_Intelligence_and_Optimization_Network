@@ -103,3 +103,14 @@
 - No deployment credentials or target environment were configured; no live deployment URL exists.
 - The backup tag could not be created through the connected GitHub integration; the original SHA remains recorded above.
 - A fresh git clone was blocked by DNS resolution. Repository files and commits were verified through GitHub API access.
+
+
+## Refinement pass: Prometheus operational metrics (2026-12-30)
+
+- Created dedicated branch `feat/prometheus-operational-metrics` from main at `e9643a18b375e146c2c79a9b1f5c9c2c7981cae9`.
+- Committed `072e235f2125be44fcfebc02552f9d8acddb75d6` (`feat: expose Prometheus operational metrics`) and verified the branch head through the GitHub API.
+- Added `horizon/metrics.py` with thread-safe request counters, a fixed-bucket latency histogram, aggregate database gauges, and Prometheus label escaping.
+- Added `GET /metrics`; the existing bearer-token policy protects it whenever an API token is configured.
+- Added HTTP integration tests for operational values and authorization, plus formatter tests for bounded labels, histogram output, and escaping.
+- Updated README, CHANGELOG, and PLAN to document the endpoint and metric semantics.
+- Verification state at this log entry: GitHub Actions validation is pending. No test result is marked as successful until the workflow reports completion.

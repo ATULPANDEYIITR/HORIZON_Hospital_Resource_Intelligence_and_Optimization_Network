@@ -16,6 +16,7 @@
 - Persist operational records, optimizer snapshots, and application-level audit events in SQLite without third-party Python packages.
 - Create consistent SQLite backups while the service is running, with integrity checks and overwrite protection.
 - Review prior planning runs and filter bounded audit-event history through read-only API endpoints.
+- Export Prometheus-compatible HTTP request/latency metrics and aggregate hospital/resource gauges.
 - Return JSON errors and apply request-size, field, type, and range validation.
 - Require bearer-token authentication when the service binds to a non-loopback address.
 - Include Python unit and HTTP integration tests, C++17 smoke tests, GitHub Actions CI, and container deployment files.
@@ -90,6 +91,7 @@ Clients may send an Idempotency-Key header on hospital and demand creation reque
 |---|---|---|
 | GET | /healthz | Liveness check; no authentication required |
 | GET | /readyz | Database schema readiness check; no authentication required |
+| GET | /metrics | Prometheus-compatible operational metrics; protected when bearer authentication is configured |
 | GET | /api/v1/summary | Hospital, open-demand, planning-run and audit-event totals, plus resource totals |
 | GET | /api/v1/hospitals | List hospitals |
 | GET | /api/v1/hospitals/{hospital_id} | Read one hospital |
@@ -113,6 +115,25 @@ Clients may send an Idempotency-Key header on hospital and demand creation reque
 Planning-run and audit-event lists accept limit (1-100, default 20) and offset (0-1000000, default 0), and return a has_more flag. Unknown or repeated query parameters are rejected. Audit events may be filtered by event_type.
 
 Errors use a JSON object such as {"error":"Hospital not found."}. Common status codes are 400 for invalid input, 401 for missing/invalid authentication, 404 for unknown resources or routes, 409 for uniqueness conflicts, and 500 for unexpected server errors.
+
+## Prometheus metrics
+
+HORIZON exposes `GET /metrics` in Prometheus text exposition format (0.0.4). Scrape this endpoint from a monitoring system to collect HTTP request counts, response-time histograms, and database-backed operational totals.
+
+The endpoint exports:
+
+- `horizon_http_requests_total`: completed responses grouped by a bounded HTTP method and numeric status code.
+- `horizon_http_request_duration_seconds`: response-time histogram with fixed buckets from 5 ms through 10 seconds, plus the total count and sum.
+- `horizon_hospitals_total`, `horizon_open_demands_total`, `horizon_planning_runs_total`, and `horizon_audit_events_total`: current aggregate database counts.
+- `horizon_resource_quantity`, `horizon_resource_reserved_quantity`, `horizon_resource_min_reserve_quantity`, and `horizon_resource_available_quantity`: resource totals grouped by resource type and unit.
+
+Request counters and latency observations are held in memory and reset when the process restarts. Database-backed gauges are refreshed from SQLite on each scrape. The exporter does not use request paths, hospital IDs/names, or patient-level values as metric labels. Resource type and unit are the only resource labels.
+
+Example local scrape:
+
+    curl http://127.0.0.1:8000/metrics
+
+When `HORIZON_API_TOKEN` is configured, `/metrics` uses the same bearer-token protection as operational API routes. Include `Authorization: Bearer YOUR_TOKEN` in the scrape configuration. Keep the endpoint on a trusted monitoring network and do not expose plain HTTP directly to the public internet.
 
 ## Configuration
 
@@ -175,12 +196,14 @@ Use a new timestamped destination for routine backups. Store copies outside the 
         +------ horizon.store    -- SQLite persistence and transactions
         |
         +------ horizon.planner  -- deterministic reserve-aware dry-run planner
+        +------ horizon.metrics  -- bounded Prometheus request and resource telemetry
 
 - main.py: environment configuration and service lifecycle.
 - horizon/api.py: standard-library HTTP server and JSON API.
 - horizon/domain.py: strict payload validation and generated identifiers/timestamps.
 - horizon/store.py: SQLite schema, indexes, parameterized operations, planning snapshots, and application-level audit history.
 - horizon/planner.py: deterministic allocation recommendations.
+- horizon/metrics.py: thread-safe Prometheus counters, latency histogram, and aggregate resource gauges.
 - main.cpp and CMakeLists.txt: independent C++17 planner demonstration and CTest smoke target.
 - tests/: domain, persistence, planner, security, and HTTP integration tests.
 
