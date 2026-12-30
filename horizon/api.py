@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import re
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from ipaddress import ip_address
@@ -21,6 +22,7 @@ from .domain import (
     resource_type,
     utc_now,
 )
+from .metrics import MetricsRegistry
 from .planner import build_plan
 from .store import ConflictError, NotFoundError, Store
 
@@ -62,6 +64,7 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
     if api_token is not None and (len(api_token) < 24 or any(ord(ch) < 33 for ch in api_token)):
         raise ValueError("HORIZON_API_TOKEN must contain at least 24 non-whitespace characters.")
     store = Store(database_path)
+    metrics = MetricsRegistry()
 
     class HorizonHandler(BaseHTTPRequestHandler):
         server_version = "HORIZON/1.0"
@@ -75,6 +78,7 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
             LOGGER.info("%s - %s", self.address_string(), fmt % args)
 
         def _send_json(self, status: int, payload: dict[str, Any], extra_headers: dict[str, str] | None = None) -> None:
+            self._response_status = status
             encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -93,6 +97,21 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
         def _error(self, status: int, message: str, headers: dict[str, str] | None = None) -> None:
             self._send_json(status, {"error": message}, headers)
 
+        def _send_metrics(self) -> None:
+            """Expose aggregate operational and bounded HTTP metrics in Prometheus format."""
+            encoded = metrics.render(store.summary()).encode("utf-8")
+            self._response_status = 200
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(encoded)
+
         def _send_static(self, filename: str, content_type: str) -> None:
             """Serve one explicitly allow-listed file from the bundled dashboard."""
             asset_path = Path(__file__).resolve().parent.parent / "web" / filename
@@ -101,6 +120,7 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
             except FileNotFoundError:
                 self._error(404, "Dashboard asset not found.")
                 return
+            self._response_status = 200
             self.send_response(200)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(content)))
@@ -203,6 +223,8 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
             return payload
 
         def _handle(self, method: str) -> None:
+            started_at = time.perf_counter()
+            self._response_status = None
             try:
                 parts = self._path_parts()
                 path = "/" + "/".join(parts)
@@ -229,6 +251,11 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
             except Exception:
                 LOGGER.exception("Unhandled API error")
                 self._error(500, "Internal server error.")
+            finally:
+                if self._response_status is not None:
+                    metrics.observe_request(
+                        method, self._response_status, time.perf_counter() - started_at
+                    )
 
         def _get(self, parts: list[str]) -> None:
             if parts in ([], ["dashboard"]):
@@ -246,6 +273,8 @@ def make_server(host: str, port: int, database_path: str, api_token: str | None 
                     {"status": "ready" if ready else "not_ready",
                      "database": "ok" if ready else "unavailable"},
                 )
+            elif parts == ["metrics"]:
+                self._send_metrics()
             elif parts == ["api", "v1", "summary"]:
                 self._send_json(200, store.summary())
             elif parts == ["api", "v1", "hospitals"]:

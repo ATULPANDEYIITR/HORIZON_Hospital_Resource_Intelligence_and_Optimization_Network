@@ -3,6 +3,7 @@
  
 ## Unreleased
 
+- Expose a bearer-protected Prometheus metrics endpoint with bounded HTTP labels, response-time histograms, and aggregate hospital/resource gauges; add API and formatter tests.
 - Run the full Python test suite on a Windows GitHub Actions runner to verify the PowerShell-oriented backup workflow across operating systems.
 - Add an on-demand SQLite online-backup command with integrity and foreign-key verification, atomic publication, explicit overwrite control, and regression tests.
 - Persist dry-run planning snapshots and expose paginated planning-run history.

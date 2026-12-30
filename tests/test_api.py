@@ -95,6 +95,38 @@ class ApiIntegrationTests(unittest.TestCase):
         self.assertEqual(after["inventory"][0]["quantity"], 10)
         self.assertEqual(after["inventory"][0]["min_reserve"], 2)
 
+    def test_prometheus_metrics_export_aggregate_state_and_http_metrics(self):
+        self.request("GET", "/healthz")
+        status, hospital, _ = self.request("POST", "/api/v1/hospitals", {
+            "code": "METRICS-01", "name": "Metrics Hospital", "region": "Central"
+        })
+        self.assertEqual(status, 201)
+        status, _, _ = self.request(
+            "PUT", f"/api/v1/hospitals/{hospital['id']}/inventory/oxygen",
+            {"quantity": 40, "reserved": 5, "min_reserve": 10, "unit": "cylinders"}
+        )
+        self.assertEqual(status, 200)
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        connection.request("GET", "/metrics")
+        response = connection.getresponse()
+        body = response.read().decode("utf-8")
+        headers = dict(response.getheaders())
+        connection.close()
+
+        self.assertEqual(response.status, 200)
+        self.assertTrue(headers["Content-Type"].startswith("text/plain; version=0.0.4"))
+        self.assertIn('horizon_hospitals_total 1', body)
+        self.assertIn(
+            'horizon_resource_available_quantity{resource_type="oxygen",unit="cylinders"} 25',
+            body,
+        )
+        self.assertIn('horizon_http_requests_total{method="GET",status="200"} 1', body)
+        self.assertIn('horizon_http_requests_total{method="POST",status="201"} 1', body)
+        self.assertIn('horizon_http_requests_total{method="PUT",status="200"} 1', body)
+        self.assertNotIn("hospital_name", body)
+        self.assertNotIn("Metrics Hospital", body)
+
     def test_duplicate_json_keys_are_rejected(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
         connection.request(
@@ -200,6 +232,24 @@ class ApiSecurityTests(unittest.TestCase):
             connection.close()
             self.assertEqual(response.status, 200)
             self.assertIn("use strict", script)
+
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request("GET", "/metrics")
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            self.assertEqual(response.status, 401)
+
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            connection.request(
+                "GET", "/metrics",
+                headers={"Authorization": "Bearer " + "a" * 32},
+            )
+            response = connection.getresponse()
+            metrics_body = response.read().decode("utf-8")
+            connection.close()
+            self.assertEqual(response.status, 200)
+            self.assertIn("# TYPE horizon_http_requests_total counter", metrics_body)
         finally:
             server.shutdown()
             server.server_close()
